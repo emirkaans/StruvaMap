@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { PLAY_STORE_URL } from "../lib/config";
+import { APP_AVAILABLE, PLAY_STORE_URL } from "../lib/config";
 import logoMark from "../assets/struvamap-3d-logo.svg";
 
 const FOOTER_TESTS = [
@@ -41,9 +41,15 @@ export function Footer() {
           <Link to="/yontem">Yöntem ve SSS</Link>
           <Link to="/iletisim">İletişim</Link>
           <Link to="/gizlilik">Gizlilik Politikası</Link>
-          <a href={PLAY_STORE_URL} target="_blank" rel="noopener">
-            Mobil Uygulama
-          </a>
+          {APP_AVAILABLE ? (
+            <a href={PLAY_STORE_URL} target="_blank" rel="noopener">
+              Mobil Uygulama
+            </a>
+          ) : (
+            <span className="site-footer-soon">
+              Mobil Uygulama <em>çok yakında</em>
+            </span>
+          )}
         </div>
       </div>
 

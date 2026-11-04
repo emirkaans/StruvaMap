@@ -1,4 +1,4 @@
-import { PLAY_STORE_URL } from "../lib/config";
+import { APP_AVAILABLE, PLAY_STORE_URL } from "../lib/config";
 import { track } from "../lib/analytics";
 import { createClaim } from "../lib/api";
 import { getOrCreateSessionId } from "../lib/session";
@@ -26,7 +26,22 @@ function GooglePlayGlyph() {
   );
 }
 
+// Uygulama henüz yayında değilken buton yerine duran rozet: tıklanmaz,
+// mağazaya gitmez, yalnızca nerede çıkacağını söyler.
+function AppSoonBadge() {
+  return (
+    <div className="app-cta-soon">
+      <span className="app-cta-soon-tag">{toTurkishUpper("Çok yakında")}</span>
+      <span className="app-cta-soon-store">
+        <GooglePlayGlyph />
+        Google Play&apos;de
+      </span>
+    </div>
+  );
+}
+
 function AppCtaButton({ resultId }: { resultId?: string }) {
+  if (!APP_AVAILABLE) return <AppSoonBadge />;
   return (
     <a
       href={PLAY_STORE_URL}
@@ -59,11 +74,12 @@ export function AppCta({ variant, resultId }: { variant: "full" | "compact"; res
           <span />
         </div>
         <div className="app-cta-compact-copy">
-          <span className="eyebrow">{toTurkishUpper("Mobil uygulama")}</span>
+          <span className="eyebrow">{toTurkishUpper(APP_AVAILABLE ? "Mobil uygulama" : "Mobil uygulama çok yakında")}</span>
           <h2>Bir ölçüm, bir an.</h2>
           <p>
-            Yapı her gün yeniden kurulur. Uygulamada bu sonuç bir haritanın ilk noktası olur: günlük nabız,
-            ilişkiler arası örüntüler ve tahmin moduyla zaman içinde izlenir.
+            {APP_AVAILABLE
+              ? "Yapı her gün yeniden kurulur. Uygulamada bu sonuç bir haritanın ilk noktası olur: günlük nabız, ilişkiler arası örüntüler ve tahmin moduyla zaman içinde izlenir."
+              : "Yapı her gün yeniden kurulur. Yakında uygulamada bu sonuç bir haritanın ilk noktası olacak: günlük nabız, ilişkiler arası örüntüler ve tahmin moduyla zaman içinde izlenecek."}
           </p>
           <AppCtaButton resultId={resultId} />
         </div>
@@ -75,7 +91,7 @@ export function AppCta({ variant, resultId }: { variant: "full" | "compact"; res
     <Reveal className="app-cta">
       <div className="app-cta-grid">
         <div className="app-cta-copy">
-          <span className="eyebrow">{toTurkishUpper("Mobil uygulama")}</span>
+          <span className="eyebrow">{toTurkishUpper(APP_AVAILABLE ? "Mobil uygulama" : "Mobil uygulama çok yakında")}</span>
           <h2>
             Ölçüm Bir An.
             <br />

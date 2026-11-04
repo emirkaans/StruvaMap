@@ -1553,6 +1553,30 @@ textarea.contact-input {
   gap: 10px;
   margin-top: 4px;
 }
+/* Uygulama yayında değilken butonun yerinde duran rozet (bkz. AppCta). */
+.app-cta-soon {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 10px 16px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+}
+.app-cta-soon-tag {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+.app-cta-soon-store {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
 .play-glyph {
   width: 17px;
   height: 18px;
@@ -1791,6 +1815,14 @@ textarea.contact-input {
   width: fit-content;
 }
 .site-footer-col a:hover {
+  color: var(--accent);
+}
+.site-footer-soon {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.site-footer-soon em {
+  font-style: normal;
   color: var(--accent);
 }
 .site-footer-bottom {
