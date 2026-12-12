@@ -31,10 +31,11 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        // Render'daki NestJS API. debug/release aynı adresi kullanıyor —
-        // yerelde çalıştırmak istersen debug buildType'ta override et
-        // (emulator'dan makineye erişim: http://10.0.2.2:3000).
-        buildConfigField("String", "API_BASE_URL", "\"https://struvamap.onrender.com/\"")
+        // Canlı API kendi alan adımızdan çağrılır, barındırma sağlayıcısının
+        // adresinden değil: API başka bir yere taşınınca yalnızca DNS değişir,
+        // yayındaki uygulamanın güncellenmesi gerekmez. Debug sürümü aşağıda
+        // yerel API'ye yönlenir.
+        buildConfigField("String", "API_BASE_URL", "\"https://api.struvamap.com/\"")
         buildConfigField("String", "SUPABASE_URL", "\"https://sdkkcxbonfjchfygezfh.supabase.co\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_y0_bB2607Z5TKRGdia9diA_CawSCouj\"")
     }
@@ -65,7 +66,7 @@ android {
         // Kurulum: gradlew installPreview
         create("preview") {
             initWith(getByName("debug"))
-            buildConfigField("String", "API_BASE_URL", "\"https://struvamap.onrender.com/\"")
+            buildConfigField("String", "API_BASE_URL", "\"https://api.struvamap.com/\"")
             matchingFallbacks += listOf("debug")
         }
         release {

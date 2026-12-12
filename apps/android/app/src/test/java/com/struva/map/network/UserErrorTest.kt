@@ -19,7 +19,7 @@ class UserErrorTest {
 
     @Test
     fun `internet yoksa ham host mesaji yerine baglanti metni`() {
-        val e = UnknownHostException("Unable to resolve host \"struvamap.onrender.com\"")
+        val e = UnknownHostException("Unable to resolve host \"api.struvamap.com\"")
         assertEquals(ErrorText.OFFLINE, e.userMessage())
     }
 
