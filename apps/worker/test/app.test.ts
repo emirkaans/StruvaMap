@@ -30,7 +30,7 @@ function appWithTestRoutes() {
   app.get('/missing', () => {
     throw notFound('Sonuç bulunamadı.');
   });
-  app.post('/contact', limit(3), async (c) => {
+  app.post('/test-contact', limit(3), async (c) => {
     const body = validate<{ topic: string; message: string }>(
       {
         topic: { in: ['data_request', 'feedback', 'bug', 'other'] },
@@ -65,7 +65,7 @@ describe('worker app', () => {
 
   it('doğrulama mesajları class-validator ile aynı', async () => {
     const res = await appWithTestRoutes().request(
-      '/contact',
+      '/test-contact',
       { method: 'POST', body: '{}', headers: { 'Content-Type': 'application/json' } },
       env(),
     );
@@ -85,7 +85,7 @@ describe('worker app', () => {
 
   it('şemada olmayan alanlar atılır, isteğe bağlı alan boşsa atlanır', async () => {
     const res = await appWithTestRoutes().request(
-      '/contact',
+      '/test-contact',
       {
         method: 'POST',
         body: JSON.stringify({ topic: 'bug', message: 'Uygulama açılmıyor.', admin: true }),

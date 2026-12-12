@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import type { AppEnv } from './env';
 import { HttpError, INTERNAL_BODY } from './lib/http';
 import { limit } from './lib/rate-limit';
+import { contactRoutes, eventsRoutes, resultsRoutes, shareRoutes, testsRoutes } from './routes/public';
 
 // API'nin bütün uçları buraya modül modül eklenir (bkz. README.md taşıma
 // planı). Uygulama Nest'teki gibi davranır: aynı CORS kuralı, IP başına
@@ -21,9 +22,19 @@ export function createApp(): Hono<AppEnv> {
     return cors({ origin: origins })(c, next);
   });
 
-  app.use('*', limit(30));
+  // Paylaşım önizlemeleri sınır dışı: Netlify'ın vekil istekleri az sayıda
+  // IP'den geldiği için genel sınıra takılırlardı (Nest'te @SkipThrottle).
+  const defaultLimit = limit(30);
+  app.use('*', (c, next) => (c.req.path.startsWith('/share/') ? next() : defaultLimit(c, next)));
 
   app.get('/health', (c) => c.json({ ok: true }));
+
+  // Faz 1: herkese açık uçlar.
+  app.route('/tests', testsRoutes);
+  app.route('/results', resultsRoutes);
+  app.route('/events', eventsRoutes);
+  app.route('/contact', contactRoutes);
+  app.route('/share', shareRoutes);
 
   app.notFound((c) =>
     c.json({ message: `Cannot ${c.req.method} ${c.req.path}`, error: 'Not Found', statusCode: 404 }, 404),
