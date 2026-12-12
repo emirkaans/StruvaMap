@@ -1,0 +1,27 @@
+// StruvaMap API'nin Cloudflare Worker sürümü (Render'daki NestJS API'nin yerine).
+// Taşıma bitene kadar yalnızca *.workers.dev adresinde çalışır; api.struvamap.com
+// geçiş gününde buraya yönlendirilecek (bkz. README.md).
+//
+// Gizli değerler bu dosyada değil, `wrangler secret put` ile girilir:
+//   SUPABASE_SERVICE_ROLE_KEY, ADMIN_EMAILS, FIREBASE_SERVICE_ACCOUNT_BASE64
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "struvamap-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "SUPABASE_URL": "https://sdkkcxbonfjchfygezfh.supabase.co",
+    // Virgülle ayrılmış, CORS'a izin verilen web adresleri.
+    "WEB_ORIGIN": "https://struvamap.com,https://www.struvamap.com",
+  },
+  // İstek sınırları: Nest'teki @Throttle değerlerinin karşılıkları, IP başına
+  // dakikada 3, 5, 10 ve 30 istek (bkz. src/lib/rate-limit.ts).
+  "ratelimits": [
+    { "name": "RL_3", "namespace_id": "2001", "simple": { "limit": 3, "period": 60 } },
+    { "name": "RL_5", "namespace_id": "2002", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RL_10", "namespace_id": "2003", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_30", "namespace_id": "2004", "simple": { "limit": 30, "period": 60 } },
+  ],
+  "observability": { "enabled": true },
+}
