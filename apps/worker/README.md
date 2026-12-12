@@ -46,7 +46,7 @@ npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_BASE64
 | Faz | Kapsam | Durum |
 |---|---|---|
 | 0 | İskelet: yönlendirici, Supabase, kimlik, istek sınırı, CORS, hata ve doğrulama biçimi | tamam |
-| 1 | tests, results, share, events, contact (admin uçları Faz 5te) | tamam |
+| 1 | tests, results, share, events, contact (admin uçları Faz 5'te) | tamam |
 | 2 | auth, claims, devices, comparisons, predictions | |
 | 3 | pairs, pulse, relationships | |
 | 4 | Push bildirimleri (FCM HTTP v1) ve nabız zamanlayıcısı (Cron Triggers) | |
