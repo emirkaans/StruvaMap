@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { badRequest, conflict, internal, notFound, unauthorized } from '../lib/http';
-import { hashSecurityAnswer, verifySecurityAnswer } from './security-answer';
 
 // apps/api/src/auth/auth.controller.ts'in karşılığı: kullanıcı adı ve şifreyle
 // mobil hesap, anonim hesabı yükseltme, güvenlik sorusuyla şifre sıfırlama,
@@ -30,6 +29,16 @@ export interface ResetPassword {
   newPassword: string;
 }
 
+// Güvenlik cevabı veritabanında hash'lenir ve doğrulanır (pgcrypto bcrypt,
+// bkz. supabase/schema.sql). Worker'ın ücretsiz planındaki 10 ms işlemci
+// sınırı scrypt'e yetmiyordu; bcrypt Postgres'te çalışır, Worker yalnızca bekler.
+async function hashSecurityAnswer(db: SupabaseClient, answer: string | undefined): Promise<string | null> {
+  if (!answer) return null;
+  const { data, error } = await db.rpc('hash_security_answer', { p_answer: answer });
+  if (error || typeof data !== 'string') throw internal(error?.message ?? 'Güvenlik cevabı kaydedilemedi.');
+  return data;
+}
+
 function assertSecurityPair(dto: Register): void {
   if ((dto.securityQuestion == null) !== (dto.securityAnswer == null)) {
     throw badRequest('Güvenlik sorusu ve cevabı birlikte gönderilmeli.');
@@ -47,6 +56,7 @@ export async function register(db: SupabaseClient, dto: Register): Promise<{ id:
   const username = dto.username.toLowerCase();
   assertSecurityPair(dto);
   await assertUsernameFree(db, username);
+  const securityAnswerHash = await hashSecurityAnswer(db, dto.securityAnswer);
 
   const { data: created, error: createError } = await db.auth.admin.createUser({
     email: usernameToEmail(username),
@@ -60,7 +70,7 @@ export async function register(db: SupabaseClient, dto: Register): Promise<{ id:
     id: created.user.id,
     username,
     security_question: dto.securityQuestion ?? null,
-    security_answer_hash: dto.securityAnswer ? hashSecurityAnswer(dto.securityAnswer) : null,
+    security_answer_hash: securityAnswerHash,
   });
   if (profileError) {
     await db.auth.admin.deleteUser(created.user.id);
@@ -80,6 +90,7 @@ export async function completeProfile(
   const username = dto.username.toLowerCase();
   assertSecurityPair(dto);
   await assertUsernameFree(db, username);
+  const securityAnswerHash = await hashSecurityAnswer(db, dto.securityAnswer);
 
   const { error: authError } = await db.auth.admin.updateUserById(userId, {
     email: usernameToEmail(username),
@@ -94,7 +105,7 @@ export async function completeProfile(
     id: userId,
     username,
     security_question: dto.securityQuestion ?? null,
-    security_answer_hash: dto.securityAnswer ? hashSecurityAnswer(dto.securityAnswer) : null,
+    security_answer_hash: securityAnswerHash,
   });
   if (profileError) throw internal('Profil tamamlanamadı, tekrar deneyin.');
   return { id: userId, username };
@@ -112,15 +123,14 @@ export async function getSecurityQuestion(db: SupabaseClient, username?: string)
 }
 
 export async function resetPassword(db: SupabaseClient, dto: ResetPassword): Promise<{ ok: true }> {
-  const { data: profile } = await db
-    .from('profiles')
-    .select('id, security_answer_hash')
-    .eq('username', dto.username.toLowerCase())
-    .maybeSingle();
-  if (!profile?.security_answer_hash || !verifySecurityAnswer(dto.securityAnswer, profile.security_answer_hash)) {
-    throw unauthorized('Kullanıcı adı veya güvenlik cevabı hatalı.');
-  }
-  const { error } = await db.auth.admin.updateUserById(profile.id, { password: dto.newPassword });
+  const { data: userId, error: verifyError } = await db.rpc('verify_security_answer', {
+    p_username: dto.username,
+    p_answer: dto.securityAnswer,
+  });
+  if (verifyError) throw internal(verifyError.message);
+  if (!userId) throw unauthorized('Kullanıcı adı veya güvenlik cevabı hatalı.');
+
+  const { error } = await db.auth.admin.updateUserById(userId as string, { password: dto.newPassword });
   if (error) throw internal(error.message);
   return { ok: true };
 }

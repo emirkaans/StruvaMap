@@ -231,3 +231,51 @@ alter table relationships enable row level security;
 alter table relationship_notes enable row level security;
 alter table contact_messages enable row level security;
 -- Politika yok: yalnızca service-role key (backend) erişebilir.
+
+-- Güvenlik cevabı hash'i veritabanında (pgcrypto bcrypt). API Cloudflare'in
+-- ücretsiz Workers planına taşınıyor; orada istek başına 10 ms işlemci sınırı
+-- var ve eski scrypt hash'i ~45 ms sürüyordu. Cevap önce normalize edilir
+-- (baştaki/sondaki boşluk atılır, küçük harfe çevrilir), sonra SHA-256'sı
+-- bcrypt'e verilir: bcrypt 72 bayttan sonrasını yok saydığı için uzun Türkçe
+-- cevaplar kırpılmasın. Eski scrypt biçimindeki hash'ler ($2 ile başlamayan)
+-- burada hiçbir zaman eşleşmez.
+create extension if not exists pgcrypto with schema extensions;
+
+create or replace function public.hash_security_answer(p_answer text)
+returns text
+language sql
+volatile
+set search_path = ''
+as $$
+  select extensions.crypt(
+    encode(extensions.digest(lower(regexp_replace(p_answer, '^\s+|\s+$', '', 'g')), 'sha256'), 'hex'),
+    extensions.gen_salt('bf', 10)
+  );
+$$;
+
+-- Kullanıcı adı ve cevap eşleşirse profilin id'sini, eşleşmezse null döner.
+create or replace function public.verify_security_answer(p_username text, p_answer text)
+returns uuid
+language sql
+stable
+set search_path = ''
+as $$
+  select p.id
+  from public.profiles p
+  where p.username = lower(p_username)
+    and p.security_answer_hash like '$2%'
+    and p.security_answer_hash = extensions.crypt(
+      encode(extensions.digest(lower(regexp_replace(p_answer, '^\s+|\s+$', '', 'g')), 'sha256'), 'hex'),
+      p.security_answer_hash
+    )
+  limit 1;
+$$;
+
+-- Supabase public şemadaki fonksiyonları varsayılan olarak anon ve
+-- authenticated rollerine de açar. verify_security_answer herkese açık
+-- olsaydı API'nin istek sınırını atlayıp cevap denemesi yapılabilirdi;
+-- ikisini de yalnızca backend (service_role) çağırabilir.
+revoke all on function public.hash_security_answer(text) from public, anon, authenticated;
+revoke all on function public.verify_security_answer(text, text) from public, anon, authenticated;
+grant execute on function public.hash_security_answer(text) to service_role;
+grant execute on function public.verify_security_answer(text, text) to service_role;

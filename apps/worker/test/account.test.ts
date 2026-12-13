@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env';
-import { hashSecurityAnswer } from '../src/services/security-answer';
 
 // Faz 2 uçları: sahte Supabase istemcisi select, filtre, update, upsert ve
 // admin çağrılarını tablo dizileri üzerinde taklit eder.
@@ -100,9 +99,26 @@ const admin = {
   },
 };
 
+// Veritabanındaki pgcrypto fonksiyonlarının taklidi: hash "$2a$<normalize>"
+// olur, doğrulama aynı normalizasyonla karşılaştırır.
+const normalize = (answer: string) => answer.trim().toLowerCase();
+const rpcCalls: { fn: string; args: Record<string, string> }[] = [];
+async function rpc(fn: string, args: Record<string, string>) {
+  rpcCalls.push({ fn, args });
+  if (fn === 'hash_security_answer') return { data: `$2a$${normalize(args.p_answer)}`, error: null };
+  if (fn === 'verify_security_answer') {
+    const profile = (tables.profiles ?? []).find(
+      (p) => p.username === args.p_username.toLowerCase() && p.security_answer_hash === `$2a$${normalize(args.p_answer)}`,
+    );
+    return { data: profile?.id ?? null, error: null };
+  }
+  return { data: null, error: { message: `bilinmeyen fonksiyon ${fn}` } };
+}
+
 vi.mock('../src/lib/supabase', () => ({
   supabase: () => ({
     from: (t: string) => query(t),
+    rpc,
     auth: {
       getUser: async (token: string) => ({ data: { user: USERS[token] ?? null }, error: null }),
       admin,
@@ -141,6 +157,7 @@ function call(path: string, init: { method?: string; body?: unknown; token?: str
 beforeEach(() => {
   writes.length = 0;
   adminCalls.length = 0;
+  rpcCalls.length = 0;
   waitUntil.length = 0;
   for (const key of Object.keys(tables)) delete tables[key];
   tables.tests = [{ id: 'romantic', definition: { id: 'romantic', dimensions: { emek: {}, karar: {} } } }];
@@ -151,7 +168,7 @@ beforeEach(() => {
     { id: 'r-ali', test_id: 'romantic', session_id: 's-ali', user_id: 'user-ali', score },
   ];
   tables.profiles = [
-    { id: 'user-ayse', username: 'ayse', security_question: 'İlk evcil hayvanın?', security_answer_hash: hashSecurityAnswer(' Pamuk ') },
+    { id: 'user-ayse', username: 'ayse', security_question: 'İlk evcil hayvanın?', security_answer_hash: '$2a$pamuk' },
   ];
 });
 
@@ -176,6 +193,18 @@ describe('auth', () => {
     expect(adminCalls[0].args[0]).toMatchObject({ email: 'mehmet@users.struvamap.internal', email_confirm: true });
   });
 
+  it('güvenlik cevabı veritabanında hash lenir, düz metin profile yazılmaz', async () => {
+    const res = await call('/auth/register', {
+      method: 'POST',
+      body: { username: 'mehmet', password: '12345678', securityQuestion: 'İlk okulun?', securityAnswer: ' Atatürk ' },
+    });
+    expect(res.status).toBe(201);
+    expect(rpcCalls).toEqual([{ fn: 'hash_security_answer', args: { p_answer: ' Atatürk ' } }]);
+    const profile = writes.find((w) => w.table === 'profiles')?.value as Row;
+    expect(profile.security_answer_hash).toBe('$2a$atatürk');
+    expect(JSON.stringify(profile)).not.toContain('Atatürk');
+  });
+
   it('güvenlik sorusu cevapsız gelirse reddedilir', async () => {
     const res = await call('/auth/register', {
       method: 'POST',
@@ -198,7 +227,7 @@ describe('auth', () => {
     expect(wrong.status).toBe(401);
     const ok = await call('/auth/reset-password', {
       method: 'POST',
-      body: { username: 'ayse', securityAnswer: 'PAMUK', newPassword: 'yenisifre1' },
+      body: { username: 'Ayse', securityAnswer: ' PAMUK ', newPassword: 'yenisifre1' },
     });
     expect(ok.status).toBe(201);
     expect(adminCalls).toEqual([{ op: 'updateUserById', args: ['user-ayse', { password: 'yenisifre1' }] }]);
