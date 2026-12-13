@@ -3,6 +3,13 @@ import { cors } from 'hono/cors';
 import type { AppEnv } from './env';
 import { HttpError, INTERNAL_BODY } from './lib/http';
 import { limit } from './lib/rate-limit';
+import {
+  authRoutes,
+  claimsRoutes,
+  comparisonsRoutes,
+  devicesRoutes,
+  predictionsRoutes,
+} from './routes/account';
 import { contactRoutes, eventsRoutes, resultsRoutes, shareRoutes, testsRoutes } from './routes/public';
 
 // API'nin bütün uçları buraya modül modül eklenir (bkz. README.md taşıma
@@ -35,6 +42,13 @@ export function createApp(): Hono<AppEnv> {
   app.route('/events', eventsRoutes);
   app.route('/contact', contactRoutes);
   app.route('/share', shareRoutes);
+
+  // Faz 2: hesap, sahiplenme, cihaz, kıyaslama ve tahmin uçları.
+  app.route('/auth', authRoutes);
+  app.route('/claims', claimsRoutes);
+  app.route('/devices', devicesRoutes);
+  app.route('/comparisons', comparisonsRoutes);
+  app.route('/predictions', predictionsRoutes);
 
   app.notFound((c) =>
     c.json({ message: `Cannot ${c.req.method} ${c.req.path}`, error: 'Not Found', statusCode: 404 }, 404),
