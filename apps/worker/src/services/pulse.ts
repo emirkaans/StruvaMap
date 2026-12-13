@@ -97,8 +97,12 @@ export async function findEntries(
     .gte('checkin_date', daysAgoDateString(days - 1))
     .order('checkin_date', { ascending: true });
   if (error) throw internal(error.message);
+  return toEntries((data ?? []) as PulseCheckinRow[], pair, userId);
+}
+
+export function toEntries(rows: PulseCheckinRow[], pair: PulsePairRow, userId: string): PulseHistoryEntry[] {
   const isA = pair.user_id_a === userId;
-  return ((data ?? []) as PulseCheckinRow[]).map((row) => ({
+  return rows.map((row) => ({
     date: row.checkin_date,
     questionKey: row.question_key,
     myAnswer: (isA ? row.answer_a : row.answer_b) ?? null,

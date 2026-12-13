@@ -23,5 +23,8 @@
     { "name": "RL_10", "namespace_id": "2003", "simple": { "limit": 10, "period": 60 } },
     { "name": "RL_30", "namespace_id": "2004", "simple": { "limit": 30, "period": 60 } },
   ],
+  // Saat başı tek tetikleyici; nabız işleri İstanbul saatine göre seçilir
+  // (bkz. src/services/pulse-cron.ts). Hesap başına 5 cron sınırından biri.
+  "triggers": { "crons": ["0 * * * *"] },
   "observability": { "enabled": true },
 }

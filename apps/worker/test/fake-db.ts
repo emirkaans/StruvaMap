@@ -97,11 +97,21 @@ function query(table: string) {
       (tables[table] ??= []).push(stored);
       return { error: null, select: () => ({ single: async () => ({ data: stored, error: null }) }) };
     },
-    upsert: (row: Row) => {
-      writes.push({ table, op: 'upsert', value: row });
+    // Dizi de alır; ignoreDuplicates verilirse onConflict kolonları aynı olan
+    // mevcut satır korunur (Postgres'teki "on conflict do nothing").
+    upsert: (input: Row | Row[], options: { onConflict?: string; ignoreDuplicates?: boolean } = {}) => {
+      const list = Array.isArray(input) ? input : [input];
+      writes.push({ table, op: 'upsert', value: input });
+      const keys = options.onConflict?.split(',') ?? [];
+      for (const row of list) {
+        const existing = (tables[table] ?? []).find((r) => keys.length > 0 && keys.every((k) => r[k] === row[k]));
+        if (existing && options.ignoreDuplicates) continue;
+        if (existing) Object.assign(existing, row);
+        else (tables[table] ??= []).push({ id: `${table}-${(tables[table] ?? []).length + 1}`, ...row });
+      }
       return {
         error: null,
-        select: () => ({ single: async () => ({ data: { created_at: 'x', ...row }, error: null }) }),
+        select: () => ({ single: async () => ({ data: { created_at: 'x', ...list[0] }, error: null }) }),
       };
     },
     then: (resolve: (v: unknown) => void) => resolve({ data: apply(), error: null }),
