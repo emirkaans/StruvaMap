@@ -1,165 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../src/env';
+import { adminCalls, caller, resetFakeDb, rpcCalls, tables, waitUntil, writes, type Row } from './fake-db';
 
-// Faz 2 uçları: sahte Supabase istemcisi select, filtre, update, upsert ve
-// admin çağrılarını tablo dizileri üzerinde taklit eder.
+// Faz 2 uçları: auth, claims, devices, comparisons, predictions.
 
-type Row = Record<string, unknown>;
-const tables: Record<string, Row[]> = {};
-const writes: { table: string; op: string; value: unknown }[] = [];
-const adminCalls: { op: string; args: unknown[] }[] = [];
-const USERS: Record<string, { id: string; email: string }> = {
-  'token-ayse': { id: 'user-ayse', email: 'ayse@users.struvamap.internal' },
-  'token-ali': { id: 'user-ali', email: 'ali@users.struvamap.internal' },
-};
-
-function query(table: string) {
-  let rows = [...(tables[table] ?? [])];
-  let update: Row | null = null;
-  let removing = false;
-  const apply = () => {
-    if (removing) {
-      tables[table] = (tables[table] ?? []).filter((r) => !rows.includes(r));
-      writes.push({ table, op: 'delete', value: rows.length });
-    }
-    if (update) {
-      for (const row of rows) Object.assign(row, update);
-      writes.push({ table, op: 'update', value: update });
-    }
-    return rows;
-  };
-  const one = async () => {
-    const result = apply();
-    return { data: result[0] ?? null, error: null };
-  };
-  const chain = {
-    select: () => chain,
-    eq: (col: string, val: unknown) => {
-      rows = rows.filter((r) => r[col] === val);
-      return chain;
-    },
-    is: (col: string, val: unknown) => {
-      rows = rows.filter((r) => (r[col] ?? null) === val);
-      return chain;
-    },
-    in: (col: string, vals: unknown[]) => {
-      rows = rows.filter((r) => vals.includes(r[col]));
-      return chain;
-    },
-    or: (filter: string) => {
-      const ids = [...filter.matchAll(/(?:eq\.|in\.\()([^,)]+)/g)].map((m) => m[1]);
-      rows = rows.filter((r) => ids.includes(r.result_id_a as string) || ids.includes(r.result_id_b as string));
-      return chain;
-    },
-    order: () => chain,
-    limit: () => chain,
-    single: async () => {
-      const result = apply();
-      return result[0] ? { data: result[0], error: null } : { data: null, error: { message: 'no rows' } };
-    },
-    maybeSingle: one,
-    delete: () => {
-      removing = true;
-      return chain;
-    },
-    update: (value: Row) => {
-      update = value;
-      return chain;
-    },
-    insert: (row: Row) => {
-      writes.push({ table, op: 'insert', value: row });
-      const stored = { id: `${table}-yeni`, created_at: '2026-12-13T10:00:00Z', ...row };
-      (tables[table] ??= []).push(stored);
-      return { error: null, select: () => ({ single: async () => ({ data: stored, error: null }) }) };
-    },
-    upsert: (row: Row) => {
-      writes.push({ table, op: 'upsert', value: row });
-      return {
-        error: null,
-        select: () => ({ single: async () => ({ data: { created_at: 'x', ...row }, error: null }) }),
-      };
-    },
-    then: (resolve: (v: unknown) => void) => resolve({ data: apply(), error: null }),
-  };
-  return chain;
-}
-
-const admin = {
-  createUser: async (...args: unknown[]) => {
-    adminCalls.push({ op: 'createUser', args });
-    return { data: { user: { id: 'user-yeni' } }, error: null };
-  },
-  updateUserById: async (...args: unknown[]) => {
-    adminCalls.push({ op: 'updateUserById', args });
-    return { data: {}, error: null };
-  },
-  deleteUser: async (...args: unknown[]) => {
-    adminCalls.push({ op: 'deleteUser', args });
-    return { data: {}, error: null };
-  },
-};
-
-// Veritabanındaki pgcrypto fonksiyonlarının taklidi: hash "$2a$<normalize>"
-// olur, doğrulama aynı normalizasyonla karşılaştırır.
-const normalize = (answer: string) => answer.trim().toLowerCase();
-const rpcCalls: { fn: string; args: Record<string, string> }[] = [];
-async function rpc(fn: string, args: Record<string, string>) {
-  rpcCalls.push({ fn, args });
-  if (fn === 'hash_security_answer') return { data: `$2a$${normalize(args.p_answer)}`, error: null };
-  if (fn === 'verify_security_answer') {
-    const profile = (tables.profiles ?? []).find(
-      (p) => p.username === args.p_username.toLowerCase() && p.security_answer_hash === `$2a$${normalize(args.p_answer)}`,
-    );
-    return { data: profile?.id ?? null, error: null };
-  }
-  return { data: null, error: { message: `bilinmeyen fonksiyon ${fn}` } };
-}
-
-vi.mock('../src/lib/supabase', () => ({
-  supabase: () => ({
-    from: (t: string) => query(t),
-    rpc,
-    auth: {
-      getUser: async (token: string) => ({ data: { user: USERS[token] ?? null }, error: null }),
-      admin,
-    },
-  }),
-}));
+vi.mock('../src/lib/supabase', async () => {
+  const { client } = await import('./fake-db');
+  return { supabase: () => client };
+});
 
 const { createApp } = await import('../src/app');
-
-const rl = { limit: async () => ({ success: true }) } as unknown as RateLimit;
-const env: Env = {
-  SUPABASE_URL: 'https://example.supabase.co',
-  WEB_ORIGIN: 'https://struvamap.com',
-  SUPABASE_SERVICE_ROLE_KEY: 'test',
-  ADMIN_EMAILS: '',
-  RL_3: rl,
-  RL_5: rl,
-  RL_10: rl,
-  RL_30: rl,
-};
-
-const waitUntil: Promise<unknown>[] = [];
-const ctx = { waitUntil: (p: Promise<unknown>) => waitUntil.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
-
-function call(path: string, init: { method?: string; body?: unknown; token?: string } = {}) {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (init.token) headers.Authorization = `Bearer ${init.token}`;
-  return createApp().request(
-    path,
-    { method: init.method ?? 'GET', headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) },
-    env,
-    ctx,
-  );
-}
+const call = caller(createApp);
 
 beforeEach(() => {
-  writes.length = 0;
-  adminCalls.length = 0;
-  rpcCalls.length = 0;
-  waitUntil.length = 0;
-  for (const key of Object.keys(tables)) delete tables[key];
+  resetFakeDb();
   tables.tests = [{ id: 'romantic', definition: { id: 'romantic', dimensions: { emek: {}, karar: {} } } }];
   const score = { dimensions: { emek: 60, karar: 40 }, indices: {} };
   tables.results = [

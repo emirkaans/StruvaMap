@@ -10,6 +10,7 @@ import {
   devicesRoutes,
   predictionsRoutes,
 } from './routes/account';
+import { pairsRoutes, pulseRoutes, relationshipsRoutes } from './routes/pulse';
 import { contactRoutes, eventsRoutes, resultsRoutes, shareRoutes, testsRoutes } from './routes/public';
 
 // API'nin bütün uçları buraya modül modül eklenir (bkz. README.md taşıma
@@ -49,6 +50,11 @@ export function createApp(): Hono<AppEnv> {
   app.route('/devices', devicesRoutes);
   app.route('/comparisons', comparisonsRoutes);
   app.route('/predictions', predictionsRoutes);
+
+  // Faz 3: nabız eşleşmeleri, günlük check-in ve ilişki haritası.
+  app.route('/pairs', pairsRoutes);
+  app.route('/pulse', pulseRoutes);
+  app.route('/relationships', relationshipsRoutes);
 
   app.notFound((c) =>
     c.json({ message: `Cannot ${c.req.method} ${c.req.path}`, error: 'Not Found', statusCode: 404 }, 404),

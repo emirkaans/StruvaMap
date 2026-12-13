@@ -48,7 +48,7 @@ npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_BASE64
 | 0 | İskelet: yönlendirici, Supabase, kimlik, istek sınırı, CORS, hata ve doğrulama biçimi | tamam |
 | 1 | tests, results, share, events, contact (admin uçları Faz 5'te) | tamam |
 | 2 | auth, claims, devices, comparisons, predictions (kıyaslama bildirimi Faz 4'te) | tamam |
-| 3 | pairs, pulse, relationships | |
+| 3 | pairs, pulse, relationships (nabız bildirimleri Faz 4'te) | tamam |
 | 4 | Push bildirimleri (FCM HTTP v1) ve nabız zamanlayıcısı (Cron Triggers) | |
 | 5 | Admin paneli | |
 | 6 | Cevap karşılaştırması, `api.struvamap.com`'un Worker'a yönlendirilmesi, Render'ın kapatılması | |

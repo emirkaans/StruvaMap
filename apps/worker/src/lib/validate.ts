@@ -106,7 +106,7 @@ export function validate<T>(schema: Schema, input: unknown): T {
   const errors: string[] = [];
   for (const [field, spec] of Object.entries(schema)) {
     let value = source[field];
-    if (spec.toNumber && typeof value === 'string' && value.trim() !== '') value = Number(value);
+    if (spec.toNumber && typeof value === 'string') value = Number(value); // class-transformer gibi: '' de 0 olur
     if (spec.optional && (value === undefined || value === null)) {
       if (spec.default !== undefined) out[field] = spec.default;
       continue;
