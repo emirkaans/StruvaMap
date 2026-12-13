@@ -10,6 +10,7 @@ import {
   devicesRoutes,
   predictionsRoutes,
 } from './routes/account';
+import { adminRoutes } from './routes/admin';
 import { pairsRoutes, pulseRoutes, relationshipsRoutes } from './routes/pulse';
 import { contactRoutes, eventsRoutes, resultsRoutes, shareRoutes, testsRoutes } from './routes/public';
 
@@ -55,6 +56,9 @@ export function createApp(): Hono<AppEnv> {
   app.route('/pairs', pairsRoutes);
   app.route('/pulse', pulseRoutes);
   app.route('/relationships', relationshipsRoutes);
+
+  // Faz 5: admin paneli.
+  app.route('/admin', adminRoutes);
 
   app.notFound((c) =>
     c.json({ message: `Cannot ${c.req.method} ${c.req.path}`, error: 'Not Found', statusCode: 404 }, 404),

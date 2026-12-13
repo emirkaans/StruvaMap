@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { internal } from '../lib/http';
+import { internal, notFound } from '../lib/http';
 import type { Platform } from './events';
 
-// apps/api/src/contact'ın karşılığı. Admin'in mesaj listesi Faz 5'te eklenecek.
+// apps/api/src/contact'ın karşılığı: iletişim formu ve admin'in mesaj listesi.
 // E-posta servisi yok; mesajlar veritabanına yazılır, admin panelinden okunur.
 
 export const CONTACT_TOPICS = ['data_request', 'feedback', 'bug', 'other'] as const;
@@ -31,4 +31,37 @@ export async function createContactMessage(
     platform,
   });
   if (error) throw internal(error.message);
+}
+
+export interface ContactListQuery {
+  page: number;
+  pageSize: number;
+  status?: 'open' | 'handled' | 'all';
+}
+
+// Varsayılan görünüm açık (henüz ele alınmamış) mesajlar, en yeni önce.
+export async function listContactMessages(db: SupabaseClient, query: ContactListQuery) {
+  const start = (query.page - 1) * query.pageSize;
+  let q = db
+    .from('contact_messages')
+    .select('*', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(start, start + query.pageSize - 1);
+  if (query.status === 'open' || !query.status) q = q.is('handled_at', null);
+  if (query.status === 'handled') q = q.not('handled_at', 'is', null);
+  const { data, count, error } = await q;
+  if (error) throw internal(error.message);
+  return { rows: data ?? [], total: count ?? 0 };
+}
+
+export async function setContactHandled(db: SupabaseClient, id: string, handled: boolean) {
+  const { data, error } = await db
+    .from('contact_messages')
+    .update({ handled_at: handled ? new Date().toISOString() : null })
+    .eq('id', id)
+    .select()
+    .maybeSingle();
+  if (error) throw internal(error.message);
+  if (!data) throw notFound('Mesaj bulunamadı.');
+  return data;
 }

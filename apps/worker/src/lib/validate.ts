@@ -43,6 +43,15 @@ function lengthErrors(field: string, [min, max]: [number, number], value: unknow
   return [`${field} must be longer than or equal to ${min} and shorter than or equal to ${max} characters`];
 }
 
+// IsISO8601({ strict: true }) gibi: 31 Nisan gibi takvimde olmayan günler
+// reddedilir. Date.parse bunları sessizce sonraki aya kaydırıyor.
+function isCalendarDate(value: string): boolean {
+  if (Number.isNaN(Date.parse(value))) return false;
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 function fieldErrors(field: string, spec: FieldSpec, value: unknown): string[] {
   const errors: string[] = [];
   const isStr = typeof value === 'string';
@@ -90,7 +99,7 @@ function fieldErrors(field: string, spec: FieldSpec, value: unknown): string[] {
       }
       break;
     case 'iso8601':
-      if (!(isStr && ISO8601.test(value) && !Number.isNaN(Date.parse(value)))) {
+      if (!(isStr && ISO8601.test(value) && isCalendarDate(value))) {
         errors.push(`${field} must be a valid ISO 8601 date string`);
       }
       break;

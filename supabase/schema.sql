@@ -279,3 +279,285 @@ revoke all on function public.hash_security_answer(text) from public, anon, auth
 revoke all on function public.verify_security_answer(text, text) from public, anon, authenticated;
 grant execute on function public.hash_security_answer(text) to service_role;
 grant execute on function public.verify_security_answer(text, text) to service_role;
+
+-- Admin paneli istatistikleri veritabanında hesaplanır. API Cloudflare'in
+-- ücretsiz Workers planına taşınıyor: orada istek başına 10 ms işlemci ve 50
+-- dış istek sınırı var. Nest bu sayımları bütün satırları sayfa sayfa çekip
+-- kendisi yapıyordu; burada tek sorguda dönerler. Hepsi yalnızca backend
+-- (service_role) tarafından çağrılabilir. auth.users'ı okuyanlar security
+-- definer: fonksiyon sahibinin (postgres) yetkisiyle çalışır.
+
+-- GoTrue'nun (Supabase Auth admin API) tarih biçimi: UTC, mikro saniyeli,
+-- sondaki sıfırlar atılmış. Admin "Kullanıcılar" sayfası eskiden tarihleri
+-- admin API'den alıyordu, aynı biçim korunur.
+create or replace function public.admin_gotrue_time(p_at timestamptz)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when p_at is null then null else
+    rtrim(rtrim(to_char(p_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US'), '0'), '.') || 'Z'
+  end;
+$$;
+
+-- Olay adı başına olay ve farklı oturum sayısı (özet ve huni).
+create or replace function public.admin_event_stats(
+  p_from timestamptz default null,
+  p_to timestamptz default null,
+  p_platform text default null
+)
+returns table (event_name text, event_count bigint, session_count bigint)
+language sql
+stable
+set search_path = ''
+as $$
+  select e.name, count(*), count(distinct e.session_id)
+  from public.events e
+  where (p_from is null or e.created_at >= p_from)
+    and (p_to is null or e.created_at <= p_to)
+    and (p_platform is null or e.props->>'platform' = p_platform)
+  group by e.name;
+$$;
+
+-- Günlük toplam: olaylar (isteğe bağlı ad ve platform), sonuçlar ya da
+-- kıyaslamalar. Gün UTC'ye göre (Nest created_at'in ilk 10 karakterini alıyordu).
+create or replace function public.admin_daily_counts(
+  p_source text,
+  p_from timestamptz default null,
+  p_to timestamptz default null,
+  p_name text default null,
+  p_platform text default null
+)
+returns table (day date, day_count bigint)
+language sql
+stable
+set search_path = ''
+as $$
+  with src as (
+    select e.created_at from public.events e
+    where p_source = 'events'
+      and (p_name is null or e.name = p_name)
+      and (p_platform is null or e.props->>'platform' = p_platform)
+    union all
+    select r.created_at from public.results r where p_source = 'results'
+    union all
+    select c.created_at from public.comparisons c where p_source = 'comparisons'
+  )
+  select (s.created_at at time zone 'UTC')::date, count(*)
+  from src s
+  where (p_from is null or s.created_at >= p_from)
+    and (p_to is null or s.created_at <= p_to)
+  group by 1
+  order by 1;
+$$;
+
+create or replace function public.admin_results_by_test()
+returns table (test_id text, result_count bigint)
+language sql
+stable
+set search_path = ''
+as $$
+  select r.test_id, count(*) from public.results r group by r.test_id;
+$$;
+
+-- Admin "Mobil" sayfasının bütün sayıları. Tarih aralığı verilmezse tüm zaman.
+-- Tahmin isabeti paylaşılan JS koduyla (evaluatePrediction) hesaplandığı için
+-- burada yalnızca girdileri döner: her tahmin, tahmin edenin skoru ve karşı
+-- tarafın skoru (kıyaslama yoksa null). Bir sonucun birden fazla kıyaslaması
+-- varsa Nest'teki gibi id'si en büyük olan alınır.
+create or replace function public.admin_mobile_summary(
+  p_from timestamptz default null,
+  p_to timestamptz default null,
+  p_checkin_from date default null,
+  p_checkin_to date default null
+)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'users', (
+      select jsonb_build_object(
+        'total', count(*),
+        'guests', count(*) filter (where coalesce(u.is_anonymous, false)),
+        'registered', count(*) filter (where not coalesce(u.is_anonymous, false)),
+        'newInRange', count(*) filter (
+          where (p_from is null or u.created_at >= p_from) and (p_to is null or u.created_at <= p_to)),
+        'newGuestsInRange', count(*) filter (
+          where coalesce(u.is_anonymous, false)
+            and (p_from is null or u.created_at >= p_from) and (p_to is null or u.created_at <= p_to))
+      )
+      from auth.users u
+    ),
+    'activeSessions', jsonb_build_object(
+      'last7Days', (
+        select count(distinct e.session_id) from public.events e
+        where e.props->>'platform' = 'android' and e.created_at >= now() - interval '7 days'),
+      'last30Days', (
+        select count(distinct e.session_id) from public.events e
+        where e.props->>'platform' = 'android' and e.created_at >= now() - interval '30 days')
+    ),
+    'pairs', (
+      select jsonb_build_object(
+        'activePairs', count(*) filter (where p.status = 'active'),
+        'pendingPairs', count(*) filter (where p.status = 'pending'),
+        'endedPairs', count(*) filter (where p.status = 'ended'),
+        'endedInRange', count(*) filter (
+          where p.status = 'ended'
+            and (p_from is null or p.ended_at >= p_from) and (p_to is null or p.ended_at <= p_to))
+      )
+      from public.pulse_pairs p
+    ),
+    'checkins', (
+      select jsonb_build_object(
+        'checkinDays', count(*),
+        'anyAnsweredDays', count(*) filter (where c.answer_a is not null or c.answer_b is not null),
+        'bothAnsweredDays', count(*) filter (where c.answer_a is not null and c.answer_b is not null)
+      )
+      from public.pulse_checkins c
+      where (p_checkin_from is null or c.checkin_date >= p_checkin_from)
+        and (p_checkin_to is null or c.checkin_date <= p_checkin_to)
+    ),
+    'answerSources', coalesce((
+      select jsonb_object_agg(s.source, s.n)
+      from (
+        select case when jsonb_typeof(e.props->'source') = 'string' then e.props->>'source' else 'belirtilmemiş' end as source,
+               count(*) as n
+        from public.events e
+        where e.name = 'pulse_answer'
+          and (p_from is null or e.created_at >= p_from) and (p_to is null or e.created_at <= p_to)
+        group by 1
+      ) s
+    ), '{}'::jsonb),
+    'usersWithToken', (select count(*) from public.user_push_tokens),
+    -- Son 7 gün (İstanbul takvimi), yalnızca satırı olan günler; boş günleri API doldurur.
+    'pushDays', coalesce((
+      select jsonb_agg(jsonb_build_object('date', d.checkin_date, 'morningPairs', d.morning, 'eveningPeople', d.evening))
+      from (
+        select c.checkin_date,
+               count(*) filter (where c.morning_push_sent_at is not null) as morning,
+               count(c.evening_notified_a_at) + count(c.evening_notified_b_at) as evening
+        from public.pulse_checkins c
+        where c.checkin_date >= (now() at time zone 'Europe/Istanbul')::date - 6
+        group by c.checkin_date
+      ) d
+    ), '[]'::jsonb),
+    'relationships', (
+      select jsonb_build_object(
+        'total', count(*),
+        'archived', count(*) filter (where r.archived_at is not null),
+        'users', count(distinct r.user_id)
+      )
+      from public.relationships r
+    ),
+    'linkedResults', (select count(*) from public.results r where r.relationship_id is not null),
+    'claimsCreated', (
+      select count(*) from public.claim_tokens t
+      where (p_from is null or t.created_at >= p_from) and (p_to is null or t.created_at <= p_to)),
+    -- Nest'teki sorgunun aynısı: aralık verilmezse kullanılmamış kodlar da sayılır.
+    'claimsRedeemed', (
+      select count(*) from public.claim_tokens t
+      where (p_from is null or t.claimed_at >= p_from) and (p_to is null or t.claimed_at <= p_to)),
+    'predictions', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'prediction', pr.dimensions,
+        'own', own.score->'dimensions',
+        'actual', partner.score->'dimensions'
+      ))
+      from public.predictions pr
+      left join public.results own on own.id = pr.result_id
+      left join lateral (
+        select case when c.result_id_a = pr.result_id then c.result_id_b else c.result_id_a end as partner_id
+        from public.comparisons c
+        where c.result_id_a = pr.result_id or c.result_id_b = pr.result_id
+        order by c.id desc
+        limit 1
+      ) cmp on true
+      left join public.results partner on partner.id = cmp.partner_id
+    ), '[]'::jsonb)
+  );
+$$;
+
+-- Admin "Kullanıcılar" listesi ve detay satırı: kayıtlı hesaplar ve misafirler.
+-- Kullanıcıya "yalnızca sen görürsün" denen içerik döndürülmez, yalnızca sayılar.
+-- p_q: kullanıcı adında geçen metin ya da kimliğin başı (küçük harf, kırpılmış).
+create or replace function public.admin_users(
+  p_q text default null,
+  p_type text default null,
+  p_sort text default null,
+  p_limit int default 25,
+  p_offset int default 0,
+  p_id uuid default null
+)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with base as (
+    select u.id,
+           u.created_at,
+           u.last_sign_in_at,
+           coalesce(u.is_anonymous, false) as guest,
+           p.username as profile_username,
+           u.raw_user_meta_data->>'username' as meta_username
+    from auth.users u
+    left join public.profiles p on p.id = u.id
+    where (p_id is null or u.id = p_id)
+      and (p_type is null or p_type = 'all'
+           or (p_type = 'registered' and not coalesce(u.is_anonymous, false))
+           or (p_type = 'guest' and coalesce(u.is_anonymous, false)))
+      and (coalesce(p_q, '') = ''
+           or position(p_q in lower(coalesce(p.username, ''))) > 0
+           or left(u.id::text, length(p_q)) = p_q)
+  ),
+  page as (
+    select b.*,
+           row_number() over (
+             order by case when p_sort = 'oldest' then b.created_at end asc,
+                      case when p_sort is distinct from 'oldest' then b.created_at end desc
+           ) as rn
+    from base b
+    order by rn
+    limit p_limit offset p_offset
+  )
+  select jsonb_build_object(
+    'total', (select count(*) from base),
+    'rows', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', pg.id,
+        'username', case when pg.guest then null else coalesce(pg.profile_username, pg.meta_username) end,
+        'guest', pg.guest,
+        'createdAt', public.admin_gotrue_time(pg.created_at),
+        'lastSignInAt', public.admin_gotrue_time(pg.last_sign_in_at),
+        'resultCount', (select count(*) from public.results r where r.user_id = pg.id),
+        -- Birden fazla eşleşmesi olabilir; öncelik aktif, bekleyen, biten, en yeni önce.
+        'pulse', coalesce((
+          select pp.status from public.pulse_pairs pp
+          where pp.user_id_a = pg.id or pp.user_id_b = pg.id
+          order by array_position(array['active', 'pending', 'ended'], pp.status), pp.created_at desc
+          limit 1), 'none'),
+        'relationshipCount', (select count(*) from public.relationships rl where rl.user_id = pg.id),
+        'hasPushToken', exists (select 1 from public.user_push_tokens t where t.user_id = pg.id)
+      ) order by pg.rn)
+      from page pg
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.admin_gotrue_time(timestamptz) from public, anon, authenticated;
+revoke all on function public.admin_event_stats(timestamptz, timestamptz, text) from public, anon, authenticated;
+revoke all on function public.admin_daily_counts(text, timestamptz, timestamptz, text, text) from public, anon, authenticated;
+revoke all on function public.admin_results_by_test() from public, anon, authenticated;
+revoke all on function public.admin_mobile_summary(timestamptz, timestamptz, date, date) from public, anon, authenticated;
+revoke all on function public.admin_users(text, text, text, int, int, uuid) from public, anon, authenticated;
+grant execute on function public.admin_gotrue_time(timestamptz) to service_role;
+grant execute on function public.admin_event_stats(timestamptz, timestamptz, text) to service_role;
+grant execute on function public.admin_daily_counts(text, timestamptz, timestamptz, text, text) to service_role;
+grant execute on function public.admin_results_by_test() to service_role;
+grant execute on function public.admin_mobile_summary(timestamptz, timestamptz, date, date) to service_role;
+grant execute on function public.admin_users(text, text, text, int, int, uuid) to service_role;

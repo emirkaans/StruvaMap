@@ -13,8 +13,11 @@ export const rpcCalls: { fn: string; args: Record<string, string> }[] = [];
 export const waitUntil: Promise<unknown>[] = [];
 // Bir sonraki insert'lerin hata kodları (ör. '23505' unique_violation), sırayla tüketilir.
 export const insertErrors: string[] = [];
+// Testin taklit ettiği SQL fonksiyonları (ör. admin_users); hash fonksiyonları yerleşik.
+export const rpcHandlers: Record<string, (args: Record<string, unknown>) => unknown> = {};
 
 export const USERS: Record<string, { id: string; email: string }> = {
+  'token-admin': { id: 'user-admin', email: 'Admin@Example.com' },
   'token-ayse': { id: 'user-ayse', email: 'ayse@users.struvamap.internal' },
   'token-ali': { id: 'user-ali', email: 'ali@users.struvamap.internal' },
   'token-can': { id: 'user-can', email: 'can@users.struvamap.internal' },
@@ -71,8 +74,13 @@ function query(table: string) {
       rows = rows.filter(orFilter(filter));
       return chain;
     },
+    not: (col: string, _op: 'is', _val: null) => {
+      rows = rows.filter((r) => r[col] != null);
+      return chain;
+    },
     order: () => chain,
     limit: () => chain,
+    range: () => chain,
     single: async () => {
       const result = apply();
       return result[0] ? { data: result[0], error: null } : { data: null, error: { message: 'no rows' } };
@@ -114,7 +122,10 @@ function query(table: string) {
         select: () => ({ single: async () => ({ data: { created_at: 'x', ...list[0] }, error: null }) }),
       };
     },
-    then: (resolve: (v: unknown) => void) => resolve({ data: apply(), error: null }),
+    then: (resolve: (v: unknown) => void) => {
+      const data = apply();
+      resolve({ data, error: null, count: data.length });
+    },
   };
   return chain;
 }
@@ -127,6 +138,11 @@ const admin = {
   updateUserById: async (...args: unknown[]) => {
     adminCalls.push({ op: 'updateUserById', args });
     return { data: {}, error: null };
+  },
+  getUserById: async (id: string) => {
+    adminCalls.push({ op: 'getUserById', args: [id] });
+    const user = Object.values(USERS).find((u) => u.id === id);
+    return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: 'User not found' } };
   },
   deleteUser: async (...args: unknown[]) => {
     adminCalls.push({ op: 'deleteUser', args });
@@ -146,6 +162,8 @@ async function rpc(fn: string, args: Record<string, string>) {
     );
     return { data: profile?.id ?? null, error: null };
   }
+  const handler = rpcHandlers[fn];
+  if (handler) return { data: handler(args), error: null };
   return { data: null, error: { message: `bilinmeyen fonksiyon ${fn}` } };
 }
 
@@ -163,7 +181,7 @@ export const env: Env = {
   SUPABASE_URL: 'https://example.supabase.co',
   WEB_ORIGIN: 'https://struvamap.com',
   SUPABASE_SERVICE_ROLE_KEY: 'test',
-  ADMIN_EMAILS: '',
+  ADMIN_EMAILS: 'admin@example.com',
   RL_3: rl,
   RL_5: rl,
   RL_10: rl,
@@ -181,6 +199,7 @@ export function resetFakeDb(): void {
   rpcCalls.length = 0;
   waitUntil.length = 0;
   insertErrors.length = 0;
+  for (const key of Object.keys(rpcHandlers)) delete rpcHandlers[key];
   for (const key of Object.keys(tables)) delete tables[key];
 }
 
