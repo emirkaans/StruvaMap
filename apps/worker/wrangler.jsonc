@@ -25,6 +25,9 @@
   ],
   // Saat başı tek tetikleyici; nabız işleri İstanbul saatine göre seçilir
   // (bkz. src/services/pulse-cron.ts). Hesap başına 5 cron sınırından biri.
-  "triggers": { "crons": ["0 * * * *"] },
+  // Geçiş gününe kadar kapalı: Render'daki Nest de aynı işleri çalıştırıyor,
+  // ikisi birden çalışırsa aynı bildirim iki kez gidebilir. DNS geçişiyle
+  // birlikte "0 * * * *" geri yazılıp yeniden deploy edilecek.
+  "triggers": { "crons": [] },
   "observability": { "enabled": true },
 }
