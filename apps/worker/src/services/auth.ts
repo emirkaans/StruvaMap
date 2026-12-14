@@ -1,4 +1,5 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import type { Env } from '../env';
 import { badRequest, conflict, internal, notFound, unauthorized } from '../lib/http';
 
 // apps/api/src/auth/auth.controller.ts'in karşılığı: kullanıcı adı ve şifreyle
@@ -133,6 +134,56 @@ export async function resetPassword(db: SupabaseClient, dto: ResetPassword): Pro
   const { error } = await db.auth.admin.updateUserById(userId as string, { password: dto.newPassword });
   if (error) throw internal(error.message);
   return { ok: true };
+}
+
+export interface SetSecurityQuestion {
+  currentPassword: string;
+  securityQuestion: string;
+  securityAnswer: string;
+}
+
+// Kayıtlı hesabın güvenlik sorusu; yoksa null. Cevap hiçbir zaman dönmez.
+export async function getOwnSecurityQuestion(db: SupabaseClient, userId: string): Promise<{ question: string | null }> {
+  const { data, error } = await db.from('profiles').select('username, security_question').eq('id', userId).maybeSingle();
+  if (error) throw internal(error.message);
+  if (!data) throw badRequest('Güvenlik sorusu için önce hesap oluştur.');
+  return { question: (data.security_question as string | null) ?? null };
+}
+
+// Güvenlik sorusu şifre sıfırlamaya açılan bir kapı olduğu için, açık bir
+// oturum tek başına yetmez: mevcut şifre de doğrulanır (telefonu bir anlığına
+// ele geçiren biri soruyu değiştirip şifreyi sıfırlayamasın).
+export async function setSecurityQuestion(
+  env: Env,
+  db: SupabaseClient,
+  userId: string,
+  dto: SetSecurityQuestion,
+): Promise<{ question: string }> {
+  const { data: profile, error } = await db.from('profiles').select('username').eq('id', userId).maybeSingle();
+  if (error) throw internal(error.message);
+  if (!profile?.username) throw badRequest('Güvenlik sorusu için önce hesap oluştur.');
+  await verifyPassword(env, profile.username as string, dto.currentPassword);
+
+  const securityAnswerHash = await hashSecurityAnswer(db, dto.securityAnswer);
+  const question = dto.securityQuestion.trim();
+  const { error: updateError } = await db
+    .from('profiles')
+    .update({ security_question: question, security_answer_hash: securityAnswerHash })
+    .eq('id', userId);
+  if (updateError) throw internal(updateError.message);
+  return { question };
+}
+
+// Şifre doğrulaması için ayrı, geçici bir istemci: paylaşılan service-role
+// istemcisinde oturum açmak sonraki bütün sorguları kullanıcının yetkisine
+// düşürürdü. Doğrulama için açılan oturum hemen kapatılır.
+async function verifyPassword(env: Env, username: string, password: string): Promise<void> {
+  const client = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { error } = await client.auth.signInWithPassword({ email: usernameToEmail(username), password });
+  if (error) throw unauthorized('Mevcut şifre yanlış.');
+  await client.auth.signOut().catch(() => undefined);
 }
 
 // profiles.username ile auth kaydının sentetik e-postası birlikte güncellenir.

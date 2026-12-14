@@ -10,11 +10,14 @@ import {
   changeUsername,
   completeProfile,
   deleteAccount,
+  getOwnSecurityQuestion,
   getSecurityQuestion,
   register,
   resetPassword,
+  setSecurityQuestion,
   type Register,
   type ResetPassword,
+  type SetSecurityQuestion,
 } from '../services/auth';
 import { createClaim, redeemClaim } from '../services/claims';
 import { createComparison, findComparison, findComparisonByResult, type CreateComparison } from '../services/comparisons';
@@ -71,6 +74,21 @@ export const authRoutes = new Hono<AppEnv>()
       await readJson(c.req.raw),
     );
     return c.json(await changeUsername(supabase(c.env), c.var.user.id, dto.newUsername));
+  })
+  // Ayarlar ekranı: kayıtlı hesabın güvenlik sorusunu gösterir ve değiştirir.
+  .get('/me/security-question', requireUser, async (c) =>
+    c.json(await getOwnSecurityQuestion(supabase(c.env), c.var.user.id)),
+  )
+  .put('/me/security-question', limit(5), requireUser, async (c) => {
+    const dto = validate<SetSecurityQuestion>(
+      {
+        currentPassword: { type: 'string', length: [8, 72] },
+        securityQuestion: { type: 'string', length: [4, 200] },
+        securityAnswer: { type: 'string', length: [1, 200] },
+      },
+      await readJson(c.req.raw),
+    );
+    return c.json(await setSecurityQuestion(c.env, supabase(c.env), c.var.user.id, dto));
   })
   .delete('/me', requireUser, async (c) => c.json(await deleteAccount(supabase(c.env), c.var.user.id)));
 
