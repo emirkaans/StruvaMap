@@ -24,9 +24,7 @@
   ],
   // Saat başı tek tetikleyici; nabız işleri İstanbul saatine göre seçilir
   // (bkz. src/services/pulse-cron.ts). Hesap başına 5 cron sınırından biri.
-  // Render askıya alınana kadar kapalı: Nest de aynı işleri saat başında
-  // çalıştırıyor, ikisi birden çalışırsa aynı bildirim iki kez gidebilir.
-  "triggers": { "crons": [] },
+  "triggers": { "crons": ["0 * * * *"] },
   // api.struvamap.com bu Worker'a bağlı; Cloudflare DNS kaydını ve sertifikayı
   // kendisi yönetir (14 Aralık 2026'da Render'dan geçildi).
   "routes": [{ "pattern": "api.struvamap.com", "custom_domain": true }],
