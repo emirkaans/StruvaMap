@@ -1,6 +1,5 @@
 // StruvaMap API'nin Cloudflare Worker sürümü (Render'daki NestJS API'nin yerine).
-// Taşıma bitene kadar yalnızca *.workers.dev adresinde çalışır; api.struvamap.com
-// geçiş gününde buraya yönlendirilecek (bkz. README.md).
+// api.struvamap.com ve *.workers.dev adreslerinde çalışır (bkz. README.md).
 //
 // Gizli değerler bu dosyada değil, `wrangler secret put` ile girilir:
 //   SUPABASE_SERVICE_ROLE_KEY, ADMIN_EMAILS, FIREBASE_SERVICE_ACCOUNT_BASE64
@@ -25,9 +24,11 @@
   ],
   // Saat başı tek tetikleyici; nabız işleri İstanbul saatine göre seçilir
   // (bkz. src/services/pulse-cron.ts). Hesap başına 5 cron sınırından biri.
-  // Geçiş gününe kadar kapalı: Render'daki Nest de aynı işleri çalıştırıyor,
-  // ikisi birden çalışırsa aynı bildirim iki kez gidebilir. DNS geçişiyle
-  // birlikte "0 * * * *" geri yazılıp yeniden deploy edilecek.
+  // Render askıya alınana kadar kapalı: Nest de aynı işleri saat başında
+  // çalıştırıyor, ikisi birden çalışırsa aynı bildirim iki kez gidebilir.
   "triggers": { "crons": [] },
+  // api.struvamap.com bu Worker'a bağlı; Cloudflare DNS kaydını ve sertifikayı
+  // kendisi yönetir (14 Aralık 2026'da Render'dan geçildi).
+  "routes": [{ "pattern": "api.struvamap.com", "custom_domain": true }],
   "observability": { "enabled": true },
 }
