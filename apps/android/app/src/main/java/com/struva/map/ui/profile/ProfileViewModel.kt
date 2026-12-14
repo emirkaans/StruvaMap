@@ -5,6 +5,7 @@ import com.struva.map.network.userMessage
 import com.struva.map.network.ApiService
 import com.struva.map.network.apiErrorMessage
 import com.struva.map.network.dto.ChangeUsernameRequest
+import com.struva.map.network.dto.SetSecurityQuestionRequest
 import com.struva.map.network.usernameToEmail
 import com.struva.map.ui.auth.isGuestSession
 import androidx.lifecycle.ViewModel
@@ -34,6 +35,11 @@ sealed interface ProfileActionState {
     data class Success(val message: String) : ProfileActionState
 }
 
+sealed interface SecurityQuestionState {
+    data object Unknown : SecurityQuestionState
+    data class Loaded(val question: String?) : SecurityQuestionState
+}
+
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     private val supabase: SupabaseClient,
@@ -61,6 +67,43 @@ class ProfileViewModel @Inject constructor(
 
     private val _actionState = MutableStateFlow<ProfileActionState>(ProfileActionState.Idle)
     val actionState: StateFlow<ProfileActionState> = _actionState.asStateFlow()
+
+    // Ayarlar ekranındaki güvenlik sorusu. Unknown: henüz yüklenmedi ya da
+    // yüklenemedi; Loaded(null): hesapta kayıtlı soru yok.
+    private val _securityQuestion = MutableStateFlow<SecurityQuestionState>(SecurityQuestionState.Unknown)
+    val securityQuestion: StateFlow<SecurityQuestionState> = _securityQuestion.asStateFlow()
+
+    fun loadSecurityQuestion() {
+        if (isGuest.value) return
+        viewModelScope.launch {
+            _securityQuestion.value = try {
+                SecurityQuestionState.Loaded(api.getOwnSecurityQuestion().question)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SecurityQuestionState.Unknown
+            }
+        }
+    }
+
+    // Sunucu mevcut şifreyi kendisi doğrular (soru şifre sıfırlamaya açılan
+    // bir kapı olduğu için açık oturum tek başına yetmez).
+    fun setSecurityQuestion(currentPassword: String, question: String, answer: String) {
+        viewModelScope.launch {
+            _actionState.value = ProfileActionState.Loading
+            _actionState.value = try {
+                val saved = api.setSecurityQuestion(SetSecurityQuestionRequest(currentPassword, question.trim(), answer))
+                _securityQuestion.value = SecurityQuestionState.Loaded(saved.question)
+                ProfileActionState.Success("Güvenlik sorun kaydedildi.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                ProfileActionState.Error(e.apiErrorMessage(json) ?: "Güvenlik sorusu kaydedilemedi.")
+            } catch (e: Exception) {
+                ProfileActionState.Error(e.userMessage())
+            }
+        }
+    }
 
     fun logout() {
         viewModelScope.launch { supabase.auth.signOut() }

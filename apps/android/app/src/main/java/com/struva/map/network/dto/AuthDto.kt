@@ -22,5 +22,16 @@ data class ResetPasswordRequest(val username: String, val securityAnswer: String
 @Serializable
 data class ChangeUsernameRequest(val newUsername: String)
 
+// Ayarlar: kayıtlı hesabın güvenlik sorusu (yoksa null). Cevap hiç dönmez.
+@Serializable
+data class OwnSecurityQuestionResponse(val question: String? = null)
+
+@Serializable
+data class SetSecurityQuestionRequest(
+    val currentPassword: String,
+    val securityQuestion: String,
+    val securityAnswer: String,
+)
+
 @Serializable
 data class ChangeUsernameResponse(val username: String)

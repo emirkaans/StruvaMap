@@ -36,10 +36,11 @@ import com.struva.map.ui.common.StruvaButton
 import com.struva.map.ui.common.passwordTransformation
 import com.struva.map.ui.profile.ProfileActionState
 import com.struva.map.ui.profile.ProfileViewModel
+import com.struva.map.ui.profile.SecurityQuestionState
 import com.struva.map.ui.theme.StruvaColors
 import com.struva.map.ui.theme.struvaTopAppBarColors
 
-// Hesap ayarları: kullanıcı adı, şifre, gizlilik metni ve hesap silme.
+// Hesap ayarları: kullanıcı adı, şifre, güvenlik sorusu, gizlilik metni ve hesap silme.
 // Misafir oturumda kullanıcı adı/şifre olmadığı için yalnızca gizlilik metni
 // ve hesap oluşturma notu görünür.
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,12 +52,17 @@ fun SettingsScreen(
 ) {
     val isGuest by viewModel.isGuest.collectAsState()
     val actionState by viewModel.actionState.collectAsState()
+    val securityQuestion by viewModel.securityQuestion.collectAsState()
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var pendingFieldReset by remember { mutableStateOf(0) }
 
     // Bir değişiklik başarılı olunca alanlardaki eski değerleri temizle.
     LaunchedEffect(actionState) {
         if (actionState is ProfileActionState.Success) pendingFieldReset++
+    }
+
+    LaunchedEffect(isGuest) {
+        if (!isGuest) viewModel.loadSecurityQuestion()
     }
 
     Scaffold(
@@ -106,6 +112,15 @@ fun SettingsScreen(
                         isLoading = actionState is ProfileActionState.Loading,
                         resetKey = pendingFieldReset,
                         onSubmit = { current, new -> viewModel.changePassword(current, new) },
+                    )
+                    Spacer(Modifier.height(28.dp))
+                    HorizontalDivider(color = StruvaColors.Border)
+                    Spacer(Modifier.height(20.dp))
+                    SecurityQuestionSection(
+                        state = securityQuestion,
+                        isLoading = actionState is ProfileActionState.Loading,
+                        resetKey = pendingFieldReset,
+                        onSubmit = { password, question, answer -> viewModel.setSecurityQuestion(password, question, answer) },
                     )
                 }
                 Spacer(Modifier.height(28.dp))
@@ -245,4 +260,72 @@ private fun ChangePasswordSection(isLoading: Boolean, resetKey: Int, onSubmit: (
         enabled = !isLoading && currentPassword.isNotBlank() && newPassword.length >= 8 && newPassword == confirmPassword,
         modifier = Modifier.fillMaxWidth(),
     ) { Text("Şifreyi güncelle") }
+}
+
+// Şifre unutulursa giriş ekranındaki "Şifremi unuttum" bu soruyu sorar.
+// Yeni soru eskisinin yerine geçer; sunucu mevcut şifreyi doğrular.
+@Composable
+private fun SecurityQuestionSection(
+    state: SecurityQuestionState,
+    isLoading: Boolean,
+    resetKey: Int,
+    onSubmit: (String, String, String) -> Unit,
+) {
+    var question by remember(resetKey) { mutableStateOf("") }
+    var answer by remember(resetKey) { mutableStateOf("") }
+    var currentPassword by remember(resetKey) { mutableStateOf("") }
+    var showCurrentPassword by remember(resetKey) { mutableStateOf(false) }
+
+    Text("Güvenlik sorusu", style = MaterialTheme.typography.titleSmall)
+    Spacer(Modifier.height(6.dp))
+    val current = (state as? SecurityQuestionState.Loaded)?.question
+    Text(
+        when {
+            state is SecurityQuestionState.Unknown -> "Şifreni unutursan bu soruyu cevaplayarak yeni şifre belirleyebilirsin."
+            current == null -> "Henüz bir güvenlik sorun yok. Şifreni unutursan bu soruyu cevaplayarak yeni şifre belirleyebilirsin."
+            else -> "Şu anki sorun: $current\nYeni bir soru kaydedersen eskisinin yerine geçer."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = StruvaColors.Muted,
+    )
+    Spacer(Modifier.height(12.dp))
+    OutlinedTextField(
+        value = question,
+        onValueChange = { question = it },
+        label = { Text("Soru") },
+        placeholder = { Text("Örn. İlk okulunun adı?") },
+        singleLine = true,
+        shape = FieldShape,
+        colors = fieldColors,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(12.dp))
+    OutlinedTextField(
+        value = answer,
+        onValueChange = { answer = it },
+        label = { Text("Cevap") },
+        supportingText = { Text("Büyük/küçük harf ve baştaki/sondaki boşluklar fark etmez.") },
+        singleLine = true,
+        shape = FieldShape,
+        colors = fieldColors,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(4.dp))
+    OutlinedTextField(
+        value = currentPassword,
+        onValueChange = { currentPassword = it },
+        label = { Text("Mevcut şifre") },
+        singleLine = true,
+        visualTransformation = passwordTransformation(showCurrentPassword),
+        trailingIcon = { PasswordVisibilityToggle(showCurrentPassword) { showCurrentPassword = !showCurrentPassword } },
+        shape = FieldShape,
+        colors = fieldColors,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(12.dp))
+    StruvaButton(
+        onClick = { onSubmit(currentPassword, question, answer) },
+        enabled = !isLoading && question.trim().length >= 4 && answer.isNotBlank() && currentPassword.length >= 8,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Güvenlik sorusunu kaydet") }
 }

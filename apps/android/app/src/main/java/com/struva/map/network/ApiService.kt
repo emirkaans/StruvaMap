@@ -29,7 +29,9 @@ import com.struva.map.network.dto.RegisterResponse
 import com.struva.map.network.dto.RegisterUserDeviceRequest
 import com.struva.map.network.dto.ResetPasswordRequest
 import com.struva.map.network.dto.ResultRowDto
+import com.struva.map.network.dto.OwnSecurityQuestionResponse
 import com.struva.map.network.dto.SecurityQuestionResponse
+import com.struva.map.network.dto.SetSecurityQuestionRequest
 import com.struva.map.network.dto.SubmitPulseAnswerRequest
 import com.struva.map.network.dto.SubmitResultRequest
 import com.struva.map.network.dto.SubmitResultResponseDto
@@ -42,6 +44,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -102,6 +105,13 @@ interface ApiService {
 
     @PATCH("auth/username")
     suspend fun changeUsername(@Body body: ChangeUsernameRequest): ChangeUsernameResponse
+
+    // Ayarlar: güvenlik sorusunu göster / değiştir. Değiştirmek mevcut şifreyi ister.
+    @GET("auth/me/security-question")
+    suspend fun getOwnSecurityQuestion(): OwnSecurityQuestionResponse
+
+    @PUT("auth/me/security-question")
+    suspend fun setSecurityQuestion(@Body body: SetSecurityQuestionRequest): OwnSecurityQuestionResponse
 
     @DELETE("auth/me")
     suspend fun deleteAccount()
